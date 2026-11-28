@@ -1,0 +1,20 @@
+// world/store-memory.js — честная реализация контракта хранилища в памяти (для быстрых проб и сверки с Postgres, П42, П45)
+function memoryStore() {
+  const deals = new Map();
+  return {
+    async init() {},
+    async close() {},
+    async saveDeal(snapshot) {
+      deals.set(snapshot.id, JSON.parse(JSON.stringify(snapshot)));
+    },
+    async getDeal(id) {
+      const found = deals.get(id);
+      return found ? JSON.parse(JSON.stringify(found)) : null;
+    },
+    async listDeals() {
+      return [...deals.values()].map(d => JSON.parse(JSON.stringify(d)));
+    },
+  };
+}
+
+module.exports = { memoryStore };

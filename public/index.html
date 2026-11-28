@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Influencer Gate — витрина процессов</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #e2e8f0; --muted: #94a3b8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 16px; }
+    h1 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; align-items: start; }
+    .panel { background: #111827; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .mirror-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .link { font-size: 12px; color: var(--muted); }
+    .receipt { background: #172554; border: 1px solid #1d4ed8; border-radius: 6px; padding: 6px 8px; font-size: 12px; margin-bottom: 10px; word-break: break-word; }
+    .node { background: var(--card); border: 1px solid var(--border); border-left: 4px solid #64748b; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+    .node-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .node-title { font-weight: 600; font-size: 14px; }
+    .node-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .badge, .stat { font-size: 11px; padding: 2px 6px; border-radius: 999px; background: #334155; color: #f8fafc; }
+    .st-idle { border-left-color: #38bdf8; } .badge.st-idle, .stat.st-idle { background: #0369a1; }
+    .st-running { border-left-color: #f59e0b; } .badge.st-running, .stat.st-running { background: #b45309; }
+    .st-completed { border-left-color: #22c55e; } .badge.st-completed, .stat.st-completed { background: #15803d; }
+    .st-cancelled { border-left-color: #94a3b8; } .badge.st-cancelled, .stat.st-cancelled { background: #475569; }
+    .st-failed { border-left-color: #ef4444; } .badge.st-failed, .stat.st-failed { background: #b91c1c; }
+    .st-unknown { border-left-color: #d946ef; } .badge.st-unknown, .stat.st-unknown { background: #a21caf; }
+    .payload { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 6px 0; font-size: 12px; }
+    .payload dt { color: var(--muted); } .payload dd { margin: 0; word-break: break-word; }
+    .node-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .door-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: #0f172a; padding: 6px; border-radius: 6px; font-size: 12px; }
+    .door-form label { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+    input, select, button { background: #1e293b; color: var(--text); border: 1px solid #475569; border-radius: 5px; padding: 4px 8px; font-size: 12px; }
+    button { cursor: pointer; background: #2563eb; border-color: #3b82f6; }
+    button:hover { background: #1d4ed8; }
+    .node-children { margin-left: 10px; padding-left: 8px; border-left: 1px dashed #334155; }
+    .empty { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>Influencer Gate — Radar · Deals · Envoy</h1>
+  <div class="grid">
+    <div id="panel-radar" class="panel"></div>
+    <div id="panel-deals" class="panel"></div>
+    <div id="panel-envoy" class="panel"></div>
+  </div>
+  <script src="/skins.js"></script>
+  <script src="/mirror.js"></script>
+  <script>
+    (async function bootUi() {
+      const res = await fetch('/api/doors').then(r => r.json());
+      const doors = Object.fromEntries((res.doors || []).map(d => [d.name, d]));
+      const opts = { doors, skins: window.MirrorSkins };
+      window.MirrorKit.mountMirror(document.getElementById('panel-radar'), { ...opts, namespace: 'radar' });
+      window.MirrorKit.mountMirror(document.getElementById('panel-deals'), { ...opts, namespace: 'deals' });
+      window.MirrorKit.mountMirror(document.getElementById('panel-envoy'), { ...opts, namespace: 'envoy' });
+    })();
+  </script>
+</body>
+</html>

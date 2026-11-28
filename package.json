@@ -1,0 +1,17 @@
+{
+  "name": "influencer-gate",
+  "version": "0.1.0",
+  "description": "Open-source influencer discovery (Radar), deal pipeline (Deals), and AI-assisted messenger outreach (Envoy)",
+  "main": "main.js",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

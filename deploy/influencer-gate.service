@@ -1,0 +1,30 @@
+[Unit]
+Description=Influencer Gate (Radar + Deals + Envoy)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=influencer-gate
+Group=influencer-gate
+WorkingDirectory=/opt/influencer-gate
+EnvironmentFile=/opt/influencer-gate/deploy/.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4500
+ExecStart=/usr/bin/node --max-old-space-size=384 /opt/influencer-gate/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# Базовая изоляция процесса
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/influencer-gate
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
