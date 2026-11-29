@@ -21,6 +21,7 @@
 
   function mountMirror(container, { stream, namespace = null, doors = {}, actor = null, skin = 'default', skins }) {
     const state = { nodesById: {}, recent: [], stats: null, lastRevision: undefined, loading: false, buffer: [], skin, link: 'нет связи', receipt: '' };
+    const dirtyForms = new Map();
     const streamUrl = stream || (namespace ? `/api/mirror-${namespace}` : '/api/ui-mirroring');
     const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const born = n => Number(n.nodeId.slice(n.nodeId.lastIndexOf('_') + 1));
@@ -44,7 +45,8 @@
       const extraCls = opts.className ? ` ${esc(opts.className)}` : '';
       const btnLabel = esc(opts.label || door.title);
       if (!promptFields.length) {
-        return `<button type="button" class="door-btn${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${btnLabel}</button>`;
+        const saveFirstAttr = opts.saveFirst ? ` data-save-first="${esc(opts.saveFirst)}"` : '';
+        return `<button type="button" class="door-btn${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}"${saveFirstAttr}>${btnLabel}</button>`;
       }
       const payload = node.payload || {};
       const fieldsHtml = promptFields.map(([key, rule]) => {
@@ -87,37 +89,85 @@
       const bodyHtml = typeof renderer.renderRoot === 'function'
         ? renderer.renderRoot(roots, helpers)
         : (roots.length ? roots.map(n => renderer.renderNode(n, helpers)).join('') : '<p class="empty">узлов пока нет</p>');
+      const activeEl = document.activeElement;
+      const activeForm = activeEl && container.contains(activeEl) ? activeEl.closest('form[data-door]') : null;
+      const focusKey = activeForm && activeEl.name ? { door: activeForm.dataset.door, bound: activeForm.dataset.bound || '{}', name: activeEl.name, selStart: activeEl.selectionStart, selEnd: activeEl.selectionEnd } : null;
+
       container.innerHTML = `<div class="mirror-head">
         <div><b>${esc(namespace || 'система')}</b> <span class="link">${esc(state.link)}</span> ${counts}</div>
         <button type="button" data-resync="1">Обновить</button>
       </div>
       ${state.receipt ? `<div class="receipt">${esc(state.receipt)}</div>` : ''}
       <div class="mirror-tree">${bodyHtml}</div>`;
+
+      for (const form of container.querySelectorAll('form[data-door]')) {
+        const fk = `${form.dataset.door}:${form.dataset.bound || '{}'}`;
+        const saved = dirtyForms.get(fk);
+        if (saved) {
+          for (const [k, v] of Object.entries(saved)) {
+            const el = form.elements.namedItem(k);
+            if (el && 'value' in el) el.value = v;
+          }
+        }
+        if (focusKey && form.dataset.door === focusKey.door && (form.dataset.bound || '{}') === focusKey.bound) {
+          const el = form.elements.namedItem(focusKey.name);
+          if (el && typeof el.focus === 'function') {
+            el.focus();
+            if (typeof focusKey.selStart === 'number' && typeof el.setSelectionRange === 'function') {
+              try { el.setSelectionRange(focusKey.selStart, focusKey.selEnd); } catch (_) {}
+            }
+          }
+        }
+      }
     };
 
     const sendDoor = async (doorName, raw) => {
       const door = doors[doorName];
-      if (!door) return;
+      if (!door) return { ok: false };
       const url = door.method === 'GET' ? `${door.path}?${new URLSearchParams(raw)}` : door.path;
       const opts = door.method === 'GET' ? { method: 'GET' } : { method: door.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(raw) };
       const env = await (await fetch(url, opts)).json();
       state.receipt = env.ok ? `${door.title}: ${JSON.stringify(env.receipt)}` : `${door.title}: отказ ${env.code} — ${JSON.stringify(env.detail)}`;
       render();
+      return env;
     };
 
-    const onClick = e => {
+    const onInput = e => {
+      const form = e.target.closest('form[data-door]');
+      if (!form) return;
+      const fk = `${form.dataset.door}:${form.dataset.bound || '{}'}`;
+      dirtyForms.set(fk, Object.fromEntries(new FormData(form)));
+    };
+    const onClick = async e => {
       if (e.target.closest('button[data-resync]')) { resync(); return; }
       const btn = e.target.closest('button[data-door]');
       if (!btn || btn.closest('form')) return;
+      const saveFirst = btn.dataset.saveFirst;
+      if (saveFirst) {
+        const form = container.querySelector(`form[data-door="${CSS.escape(saveFirst)}"]`);
+        if (form) {
+          const fk = `${form.dataset.door}:${form.dataset.bound || '{}'}`;
+          if (dirtyForms.has(fk)) {
+            const rawSave = { ...JSON.parse(form.dataset.bound || '{}'), ...Object.fromEntries(new FormData(form)) };
+            const savedEnv = await sendDoor(saveFirst, rawSave);
+            if (!savedEnv?.ok) return;
+            dirtyForms.delete(fk);
+          }
+        }
+      }
       sendDoor(btn.dataset.door, JSON.parse(btn.dataset.bound || '{}'));
     };
-    const onSubmit = e => {
+    const onSubmit = async e => {
       const form = e.target.closest('form[data-door]');
       if (!form) return;
       e.preventDefault();
+      const fk = `${form.dataset.door}:${form.dataset.bound || '{}'}`;
       const raw = { ...JSON.parse(form.dataset.bound || '{}'), ...Object.fromEntries(new FormData(form)) };
-      sendDoor(form.dataset.door, raw);
+      const env = await sendDoor(form.dataset.door, raw);
+      if (env?.ok) dirtyForms.delete(fk);
     };
+    container.addEventListener('input', onInput);
+    container.addEventListener('change', onInput);
     container.addEventListener('click', onClick);
     container.addEventListener('submit', onSubmit);
 
@@ -157,7 +207,14 @@
 
     return {
       resync,
-      unmount() { live.close(); container.removeEventListener('click', onClick); container.removeEventListener('submit', onSubmit); container.innerHTML = ''; },
+      unmount() {
+        live.close();
+        container.removeEventListener('input', onInput);
+        container.removeEventListener('change', onInput);
+        container.removeEventListener('click', onClick);
+        container.removeEventListener('submit', onSubmit);
+        container.innerHTML = '';
+      },
     };
   }
 

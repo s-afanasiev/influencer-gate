@@ -87,7 +87,7 @@
               </div>
             </div>
             <div class="head-controls">
-              ${renderDoor('Radar.startSearch', scanner, { className: 'btn-start' })}
+              ${renderDoor('Radar.startSearch', scanner, { className: 'btn-start', saveFirst: 'Radar.configureSearch' })}
               ${renderDoor('Radar.stopSearch', scanner, { className: 'btn-stop' })}
             </div>
           </div>
