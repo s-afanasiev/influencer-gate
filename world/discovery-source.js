@@ -66,7 +66,14 @@ function hikerApiSource({ apiKey, baseUrl = 'https://api.hikerapi.com', timeoutM
         headers: { 'x-access-key': apiKey, Accept: 'application/json' },
       });
       if (res.status === 404) return { notFound: true, data: null };
-      if (!res.ok) throw new Error(`HikerAPI HTTP ${res.status}`);
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const errJson = await res.json();
+          if (errJson?.detail) detail = `: ${String(errJson.detail).slice(0, 160)}`;
+        } catch (_) {}
+        throw new Error(`HikerAPI HTTP ${res.status}${detail}`);
+      }
       return { notFound: false, data: await res.json() };
     } finally {
       clearTimeout(timer);
@@ -77,10 +84,10 @@ function hikerApiSource({ apiKey, baseUrl = 'https://api.hikerapi.com', timeoutM
     async searchByHashtag(hashtag, { limit = 15 } = {}) {
       const clean = String(hashtag || '').replace(/^#+/, '').trim();
       if (!clean) return [];
-      const { notFound, data } = await requestJson(`/v2/hashtag/medias/recent?name=${encodeURIComponent(clean)}`);
+      const { notFound, data } = await requestJson(`/g2/hashtag/medias?name=${encodeURIComponent(clean)}`);
       if (notFound || !data) return [];
-      const medias = iterMediaObjects(data);
-      const list = medias.length ? medias : extractItems(data);
+      const items = extractItems(data);
+      const list = items.length ? items : iterMediaObjects(data);
       const seen = new Set();
       const out = [];
       for (const media of list) {
@@ -99,10 +106,7 @@ function hikerApiSource({ apiKey, baseUrl = 'https://api.hikerapi.com', timeoutM
     async searchByKeyword(keyword, { limit = 15 } = {}) {
       const clean = String(keyword || '').trim();
       if (!clean) return [];
-      let res = await requestJson(`/v2/search/users?query=${encodeURIComponent(clean)}`);
-      if (res.notFound) {
-        res = await requestJson(`/v1/search/users?query=${encodeURIComponent(clean)}`);
-      }
+      const res = await requestJson(`/v1/search/users?query=${encodeURIComponent(clean)}`);
       if (res.notFound || !res.data) return [];
       const users = extractItems(res.data);
       const seen = new Set();

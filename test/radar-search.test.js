@@ -122,23 +122,24 @@ test('world/discovery-source: HikerAPI разбирает вложенный о�
   const calls = [];
   const fakeFetch = async url => {
     calls.push(url);
-    if (url.includes('/v2/hashtag/medias/recent')) {
+    if (url.includes('/g2/hashtag/medias')) {
       return {
         ok: true,
         status: 200,
         async json() {
           return {
             response: {
-              sections: [
-                { layout_content: { medias: [{ media: { user: { username: 'stroy_master', full_name: 'Строй' } } }] } },
-                { layout_content: { medias: [{ media: { user: { username: 'stroy_master' } } }, { media: { user: { username: 'arch_pro' } } }] } },
+              items: [
+                { user: { username: 'stroy_master', full_name: 'Строй' } },
+                { user: { username: 'stroy_master' } },
+                { user: { username: 'arch_pro' } },
               ],
             },
           };
         },
       };
     }
-    if (url.includes('/v2/search/users')) {
+    if (url.includes('/v1/search/users')) {
       return {
         ok: true,
         status: 200,
