@@ -188,7 +188,7 @@ test('Deals: восстановление активных сделок из sto
     const dealsSnap = sys2.dealsMirror.getSnapshot();
     const d3Node = Object.values(dealsSnap.nodesById).find(n => n.payload?.id === 'D-3');
     assert.ok(d3Node, 'D-3 должен быть в зеркале Deals');
-    assert.deepEqual(d3Node.payload.doors, ['Deals.take', 'Deals.close']);
+    assert.deepEqual(d3Node.payload.doors, ['Deals.take', 'Deals.hide', 'Deals.close']);
   } finally {
     await shutdown(sys2);
   }

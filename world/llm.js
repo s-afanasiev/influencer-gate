@@ -29,7 +29,11 @@ function openAiCompatibleLlm({
 
   return {
     systemPrompt: prompt,
-    async draftReply({ handle, dealId, messages }) {
+    async draftReply({ handle, dealId, messages, persona = null }) {
+      const parts = [prompt];
+      if (persona?.context) parts.push(`Контекст: ${persona.context}`);
+      if (persona?.prohibitions) parts.push(`Запреты: ${persona.prohibitions}`);
+      const effectivePrompt = parts.join('\n\n');
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -45,7 +49,7 @@ function openAiCompatibleLlm({
             temperature: 0.4,
             response_format: { type: 'json_object' },
             messages: [
-              { role: 'system', content: prompt },
+              { role: 'system', content: effectivePrompt },
               { role: 'user', content: JSON.stringify({ handle, dealId, messages }) },
             ],
           }),

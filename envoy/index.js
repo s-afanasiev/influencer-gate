@@ -9,6 +9,7 @@
 const { ActionSpec, denied } = require('../frame/action-spec');
 const { makeSignal } = require('../frame/signal');
 const { DialogueTurn } = require('./dialogue-turn');
+const { PersonaConfig } = require('./persona');
 const { NODE_TYPES } = require('./vocabulary');
 
 const DOORS_BY_INPUT = Object.freeze({
@@ -83,22 +84,46 @@ class HandleTurn {
 }
 
 class Envoy {
-  constructor({ handleTurn, desk, outboundQueue, clock, budgetMs, keep }) {
+  constructor({ handleTurn, desk, outboundQueue, clock, store = null, budgetMs, keep }) {
     Object.assign(this, {
-      handleTurn, desk, outboundQueue, clock, budgetMs, keep,
-      node: null, seq: 0, closed: false, drained: false,
+      handleTurn, desk, outboundQueue, clock, store, budgetMs, keep,
+      node: null, personaNode: null, seq: 0, closed: false, drained: false,
       inFlight: new Set(), live: new Map(), outcomes: new Map(),
+      persona: new PersonaConfig(),
     });
   }
   open(ctx) {
     this.node = ctx.parentNode.child({ nodeType: NODE_TYPES.ROOT, kind: 'entity', title: 'Envoy — диалоги в мессенджере' });
     this._tell();
+    this.personaNode = this.node.child({ nodeType: NODE_TYPES.PERSONA, kind: 'entity', title: 'Настройки персоны Envoy' });
+    this._tellPersona();
     this.outboundQueue.open({ parentNode: this.node });
     return this;
+  }
+  async restore() {
+    if (!this.store || typeof this.store.getSetting !== 'function') return { restored: false };
+    const saved = await this.store.getSetting('envoy.persona');
+    if (!saved) return { restored: false };
+    this.persona = PersonaConfig.fromSnapshot(saved);
+    this._tellPersona();
+    return { restored: true };
   }
   actions() {
     const id = { id: { required: true, maxLength: 20, fromNode: true } };
     return [
+      new ActionSpec({
+        name: 'Envoy.updatePersona',
+        title: 'Сохранить настройки Envoy',
+        permission: 'envoy.write',
+        input: {
+          context: { maxLength: 2000, multiline: true, label: 'Первоначальный контекст' },
+          prohibitions: { maxLength: 1000, multiline: true, label: 'Список запретов' },
+          instagramGreeting: { maxLength: 1000, multiline: true, label: 'Шаблон приветствия (Instagram)' },
+          telegramGreeting: { maxLength: 1000, multiline: true, label: 'Шаблон приветствия (Telegram)' },
+        },
+        output: ['PersonaUpdated', 'Denied'],
+        run: input => this._updatePersona(input),
+      }),
       new ActionSpec({
         name: 'Envoy.receive',
         title: 'Входящее сообщение',
@@ -159,9 +184,27 @@ class Envoy {
     if (this.closed) return;
     this.closed = true;
     this._tell();
+    this._tellPersona();
     await Promise.all(this.inFlight);
     this.drained = true;
     this._tell();
+  }
+
+  async _updatePersona(input) {
+    if (this.closed) return denied('территория Envoy закрыта');
+    const step = this.persona.apply('update', input);
+    this._tellPersona(step);
+    if (this.store?.saveSetting) await this.store.saveSetting('envoy.persona', this.persona.snapshot());
+    return { kind: 'PersonaUpdated', version: this.persona.version };
+  }
+
+  _tellPersona(step = null) {
+    if (!this.personaNode) return;
+    this.personaNode.syncState({
+      ...this.persona.explain(),
+      arc: step?.arc ?? null,
+      doors: !this.closed ? ['Envoy.updatePersona'] : [],
+    });
   }
 
   _receive(input, ctx) {

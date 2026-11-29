@@ -21,13 +21,27 @@ const ARCS = [
     (d, f) => ({
       manager: f.manager,
       integrationSeq: d.integrationSeq + 1,
-      chatStage: 'negotiating',
+      chatStage: f.chatStage || 'offer_sent',
+      takenAt: f.at || d.takenAt || null,
+      offerSentAt: (f.chatStage || 'offer_sent') === 'offer_sent' ? (f.at || d.offerSentAt || null) : d.offerSentAt,
       version: d.version + 1,
     })),
+  arc('hide', 'hide', ['found'], ELSE, 'hidden', 'DealHidden',
+    (d, f) => ({ closeNote: f.note || '', version: d.version + 1 })),
+  arc('unhide', 'unhide', ['hidden'], ELSE, 'found', 'DealUnhidden',
+    d => ({ closeNote: null, version: d.version + 1 })),
   arc('advance_stage', 'advance', ['working'], ELSE, 'working', 'DealStageUpdated',
-    (d, f) => ({ chatStage: f.chatStage, version: d.version + 1 })),
+    (d, f) => ({
+      chatStage: f.chatStage,
+      offerSentAt: f.chatStage === 'offer_sent' ? (f.at || d.offerSentAt || null) : d.offerSentAt,
+      version: d.version + 1,
+    })),
   arc('record_fact', 'record_fact', ['working'], ELSE, 'working', 'DealFactRecorded',
-    (d, f) => ({ facts: { ...d.facts, [f.factKey]: f.factValue }, version: d.version + 1 })),
+    (d, f) => ({
+      facts: { ...d.facts, [f.factKey]: f.factValue },
+      estimatedCost: f.factKey === 'budget' ? f.factValue : d.estimatedCost,
+      version: d.version + 1,
+    })),
   arc('pause', 'pause', ['working'], ELSE, 'paused', 'DealPaused',
     (d, f) => ({
       pauseKind: f.pauseKind,
@@ -54,10 +68,14 @@ class Deal {
       handle: fields.handle,
       chatId: fields.chatId ?? null,
       source: fields.source || 'radar',
+      niche: fields.niche || 'general',
+      estimatedCost: fields.estimatedCost ?? null,
       followers: fields.followers ?? null,
       er: fields.er ?? null,
       score: fields.score ?? null,
       manager: null,
+      takenAt: null,
+      offerSentAt: null,
       integrationSeq: 0,
       chatStage: null,
       facts: {},
@@ -74,12 +92,16 @@ class Deal {
       handle: snap.handle,
       chatId: snap.chatId ?? null,
       source: snap.source || 'radar',
+      niche: snap.niche || 'general',
+      estimatedCost: snap.estimatedCost ?? null,
       followers: snap.followers ?? null,
       er: snap.er ?? null,
       score: snap.score ?? null,
     });
     Object.assign(deal, {
       manager: snap.manager ?? null,
+      takenAt: snap.takenAt ?? null,
+      offerSentAt: snap.offerSentAt ?? null,
       integrationSeq: Number.isFinite(snap.integrationSeq) ? snap.integrationSeq : 0,
       chatStage: snap.chatStage ?? null,
       facts: snap.facts && typeof snap.facts === 'object' ? { ...snap.facts } : {},
@@ -108,22 +130,26 @@ class Deal {
   }
   snapshot() {
     const {
-      id, handle, chatId, source, followers, er, score, manager, integrationSeq,
-      chatStage, facts, pauseKind, pauseSide, pauseReason, closeNote, version, state,
+      id, handle, chatId, source, niche, estimatedCost, followers, er, score,
+      manager, takenAt, offerSentAt, integrationSeq, chatStage, facts,
+      pauseKind, pauseSide, pauseReason, closeNote, version, state,
     } = this;
     return {
-      id, handle, chatId, source, followers, er, score, manager, integrationSeq,
-      chatStage, facts: { ...facts }, pauseKind, pauseSide, pauseReason, closeNote, version, state,
+      id, handle, chatId, source, niche, estimatedCost, followers, er, score,
+      manager, takenAt, offerSentAt, integrationSeq, chatStage, facts: { ...facts },
+      pauseKind, pauseSide, pauseReason, closeNote, version, state,
     };
   }
   explain() {
     const {
-      id, handle, chatId, source, followers, er, score, manager, integrationSeq,
-      chatStage, facts, pauseKind, pauseSide, closeNote, version, state,
+      id, handle, chatId, source, niche, estimatedCost, followers, er, score,
+      manager, takenAt, offerSentAt, integrationSeq, chatStage, facts,
+      pauseKind, pauseSide, pauseReason, closeNote, version, state,
     } = this;
     return {
-      id, handle, chatId, source, followers, er, score, manager, integrationSeq,
-      chatStage, factsCount: Object.keys(facts).length, pauseKind, pauseSide, closeNote, version, state,
+      id, handle, chatId, source, niche, estimatedCost, followers, er, score,
+      manager, takenAt, offerSentAt, integrationSeq, chatStage,
+      factsCount: Object.keys(facts).length, pauseKind, pauseSide, pauseReason, closeNote, version, state,
     };
   }
 }

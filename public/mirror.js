@@ -32,11 +32,19 @@
     const renderDoor = (doorName, node, opts = {}) => {
       const door = doors[doorName];
       if (!door || !allowed(door)) return '';
-      const { bound, promptFields } = partitionDoorInputs(door, node);
+      const part = partitionDoorInputs(door, node);
+      const bound = { ...part.bound, ...(opts.preset || {}) };
+      const presetKeys = new Set(Object.keys(opts.preset || {}));
+      const promptFields = part.promptFields.filter(([key, rule]) => {
+        if (presetKeys.has(key)) return false;
+        if (opts.hideOptional && !rule.required) return false;
+        return true;
+      });
       const boundAttr = esc(JSON.stringify(bound));
       const extraCls = opts.className ? ` ${esc(opts.className)}` : '';
+      const btnLabel = esc(opts.label || door.title);
       if (!promptFields.length) {
-        return `<button type="button" class="door-btn${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${esc(door.title)}</button>`;
+        return `<button type="button" class="door-btn${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${btnLabel}</button>`;
       }
       const payload = node.payload || {};
       const fieldsHtml = promptFields.map(([key, rule]) => {
@@ -46,12 +54,16 @@
           const optsHtml = rule.oneOf.map(v => `<option value="${esc(v)}" ${preVal === String(v) ? 'selected' : ''}>${esc(v)}</option>`).join('');
           return `<label><span>${label}</span><select name="${esc(key)}" ${req}>${optsHtml}</select></label>`;
         }
+        if (rule.multiline) {
+          const maxLen = rule.maxLength ? `maxlength="${esc(rule.maxLength)}"` : '';
+          return `<label class="field-wide"><span>${label}</span><textarea name="${esc(key)}" rows="3" ${maxLen} ${req}>${esc(preVal)}</textarea></label>`;
+        }
         const type = rule.type === 'number' ? 'number' : rule.type === 'date' ? 'date' : 'text';
         const maxLen = rule.maxLength ? `maxlength="${esc(rule.maxLength)}"` : '';
         const valAttr = opts.prefill ? `value="${esc(preVal)}"` : '';
         return `<label><span>${label}</span><input name="${esc(key)}" type="${type}" ${maxLen} ${valAttr} ${req}></label>`;
       }).join(' ');
-      return `<form class="door-form${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${fieldsHtml}<button type="submit">${esc(door.title)}</button></form>`;
+      return `<form class="door-form${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${fieldsHtml}<button type="submit">${btnLabel}</button></form>`;
     };
 
     const render = () => {

@@ -14,12 +14,22 @@ const STATUSES = Object.freeze({
   found: 'idle',
   working: 'running',
   paused: 'idle',
+  hidden: 'idle',
   won: 'completed',
   rejected: 'cancelled',
   archived: 'cancelled',
 });
 
-const CHAT_STAGES = Object.freeze(['offer_sent', 'replied', 'negotiating', 'agreed', 'published']);
+const CHAT_STAGES = Object.freeze([
+  'offer_sent',
+  'replied',
+  'negotiating',
+  'agreed',
+  'date_scheduled',
+  'published',
+  'followers_arrived',
+  'silent',
+]);
 const PAUSE_KINDS = Object.freeze(['ours_price', 'ours_budget', 'theirs_vacation', 'theirs_busy']);
 const FACT_KEYS = Object.freeze(['budget', 'date', 'format', 'publication_url']);
 const CLOSE_OUTCOMES = Object.freeze(['won', 'rejected', 'archived']);

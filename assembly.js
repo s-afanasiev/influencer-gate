@@ -74,7 +74,7 @@ function assemble(world, declaration = DECLARATION) {
   ];
 
   // Территория 2: Deals — единая точка правды по сделкам
-  const deals = new Deals({ store });
+  const deals = new Deals({ store, clock });
   const dealsByName = Object.fromEntries(deals.actions().map(spec => [spec.name, spec]));
 
   // Суженные полномочия для межтерриториальной передачи через двери Deals (П28, П46)
@@ -109,8 +109,10 @@ function assemble(world, declaration = DECLARATION) {
   // Территория 3: Envoy — диалоги, черновики ИИ, согласование менеджером, доставка
   const desk = new AnswerDesk();
   const outboundQueue = new OutboundQueue();
+  let envoyRef = null;
   const envoy = new Envoy({
     clock,
+    store,
     desk,
     outboundQueue,
     budgetMs: cfg.envoy.budgetMs,
@@ -118,12 +120,13 @@ function assemble(world, declaration = DECLARATION) {
     handleTurn: new HandleTurn({
       stages: {
         accumulating: new BatchInbox({ clock, batchMs: cfg.envoy.batchMs }),
-        analyzing: new AnalyzeDraft({ llm }),
+        analyzing: new AnalyzeDraft({ llm, getPersona: () => envoyRef?.persona?.explain() || null }),
         awaiting_manager: new AwaitManager({ desk, clock, approvalWaitMs: cfg.envoy.approvalWaitMs }),
         delivering: new DeliverMessage({ messenger, outboundQueue, notifyDealStage }),
       },
     }),
   });
+  envoyRef = envoy;
 
   const allActions = [...radar.actions(), ...deals.actions(), ...envoy.actions()];
   const actionsByName = Object.fromEntries(allActions.map(spec => [spec.name, spec]));
@@ -211,6 +214,7 @@ async function serve(system) {
   if (system.store?.init) await system.store.init();
   if (system.radar?.restore) await system.radar.restore();
   if (system.deals?.restore) await system.deals.restore();
+  if (system.envoy?.restore) await system.envoy.restore();
   await system.webServer.start();
   return system;
 }

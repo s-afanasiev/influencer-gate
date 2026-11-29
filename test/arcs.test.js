@@ -70,6 +70,8 @@ test('Deal: каждая дуга достижима из каждого объ�
   };
 
   let d = new DEALS.Deal('D-1', { handle: 'a' });
+  track(d, 'hide', { note: 'не по теме' });
+  track(d, 'unhide');
   track(d, 'take', { manager: 'm' });
   track(d, 'advance', { chatStage: 'agreed' });
   track(d, 'record_fact', { factKey: 'budget', factValue: '500$' });

@@ -14,6 +14,8 @@ const { NODE_TYPES, CHAT_STAGES, PAUSE_KINDS, FACT_KEYS, CLOSE_OUTCOMES } = requ
 
 const DOORS_BY_INPUT = Object.freeze({
   take: ['Deals.take'],
+  hide: ['Deals.hide'],
+  unhide: ['Deals.unhide'],
   advance: ['Deals.advance'],
   record_fact: ['Deals.recordFact'],
   pause: ['Deals.pause'],
@@ -30,9 +32,10 @@ function doorsFor(deal) {
 }
 
 class Deals {
-  constructor({ store }) {
+  constructor({ store, clock = null }) {
     Object.assign(this, {
       store,
+      clock,
       node: null,
       seq: 0,
       closed: false,
@@ -83,6 +86,8 @@ class Deals {
           handle: { required: true, maxLength: 60, label: 'Ник (@handle)' },
           chatId: { maxLength: 40, label: 'Telegram chat_id' },
           source: { oneOf: ['radar', 'inbound', 'manual'], label: 'Источник' },
+          niche: { maxLength: 60, label: 'Ниша' },
+          estimatedCost: { maxLength: 40, label: 'Стоимость' },
           followers: { type: 'number', label: 'Подписчики' },
           er: { type: 'number', label: 'ER %' },
           score: { type: 'number', label: 'Скор' },
@@ -92,11 +97,32 @@ class Deals {
       }),
       new ActionSpec({
         name: 'Deals.take',
-        title: 'Взять в работу',
+        title: 'Работаем',
         permission: 'deals.write',
-        input: { ...idVer, manager: { required: true, maxLength: 60, label: 'Менеджер' } },
+        input: { ...idVer, manager: { maxLength: 60, label: 'Менеджер' } },
         output: ['Taken', 'Denied'],
-        run: input => this._transition(input, 'take', { manager: input.manager }, 'Taken'),
+        run: (input, ctx) => this._transition(
+          input,
+          'take',
+          { manager: input.manager || ctx?.actor?.name || 'оператор', at: this.clock?.iso() || null },
+          'Taken',
+        ),
+      }),
+      new ActionSpec({
+        name: 'Deals.hide',
+        title: 'Скрыть',
+        permission: 'deals.write',
+        input: { ...idVer, note: { maxLength: 160, label: 'Причина' } },
+        output: ['Hidden', 'Denied'],
+        run: input => this._transition(input, 'hide', { note: input.note }, 'Hidden'),
+      }),
+      new ActionSpec({
+        name: 'Deals.unhide',
+        title: 'Вернуть в Найдено',
+        permission: 'deals.write',
+        input: idVer,
+        output: ['Unhidden', 'Denied'],
+        run: input => this._transition(input, 'unhide', {}, 'Unhidden'),
       }),
       new ActionSpec({
         name: 'Deals.advance',
@@ -246,7 +272,7 @@ class Deals {
     if (!deal) return denied(`сделка ${input.id} не найдена`);
     const verdict = ChatStagePolicy.check(deal, input.chatStage);
     if (!verdict.allowed) return denied(verdict.reason);
-    return this._transition(input, 'advance', { chatStage: input.chatStage }, 'StageUpdated');
+    return this._transition(input, 'advance', { chatStage: input.chatStage, at: this.clock?.iso() || null }, 'StageUpdated');
   }
 
   async _closeDeal(input) {

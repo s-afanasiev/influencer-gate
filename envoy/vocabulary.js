@@ -4,6 +4,7 @@ const NAMESPACE = 'envoy';
 const NODE_TYPES = Object.freeze({
   SCOPE: 'EnvoyScope',
   ROOT: 'Envoy',
+  PERSONA: 'EnvoyPersona',
   QUEUE: 'OutboundQueue',
   TURN: 'DialogueTurn',
   BATCH: 'BatchInbox',
@@ -16,6 +17,7 @@ const STATUSES = Object.freeze({
   accepting: 'idle',
   closing: 'running',
   closed: 'completed',
+  configured: 'idle',
   empty: 'idle',
   pending: 'running',
   accumulating: 'running',

@@ -12,7 +12,7 @@
     h2 { margin: 0; font-size: 16px; font-weight: 600; }
     h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-    .tab-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    .tab-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 7px; padding: 6px 11px; font-size: 13px; cursor: pointer; }
     .tab-btn.active { background: #2563eb; color: #fff; border-color: #3b82f6; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; align-items: start; }
     .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
@@ -33,18 +33,26 @@
     .st-unknown { border-left-color: #d946ef; } .badge.st-unknown, .stat.st-unknown { background: #a21caf; }
     .payload { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 6px 0; font-size: 12px; }
     .payload dt { color: var(--muted); } .payload dd { margin: 0; word-break: break-word; }
-    .node-actions, .head-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .node-actions, .head-controls, .row-actions, .kanban-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .door-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; background: #0f172a; padding: 8px; border-radius: 6px; font-size: 12px; }
     .door-form label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
+    .compact-form { padding: 2px 4px; gap: 4px; background: transparent; }
+    .compact-form label span { display: none; }
     .criteria-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-items: end; }
-    .criteria-grid input { width: 100%; }
-    input, select, button { background: #1e293b; color: var(--text); border: 1px solid #475569; border-radius: 5px; padding: 6px 9px; font-size: 12px; }
+    .persona-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+    .criteria-grid input, .persona-grid textarea { width: 100%; }
+    input, select, textarea, button { background: #1e293b; color: var(--text); border: 1px solid #475569; border-radius: 5px; padding: 6px 9px; font-size: 12px; font-family: inherit; }
+    textarea { resize: vertical; min-height: 76px; }
     button { cursor: pointer; background: #2563eb; border-color: #3b82f6; color: #fff; font-weight: 500; }
     button:hover { background: #1d4ed8; }
-    .btn-start { background: #16a34a; border-color: #22c55e; padding: 7px 14px; font-size: 13px; }
+    .btn-start { background: #16a34a; border-color: #22c55e; }
     .btn-start:hover { background: #15803d; }
-    .btn-stop { background: #dc2626; border-color: #ef4444; padding: 7px 14px; font-size: 13px; }
+    .btn-stop { background: #dc2626; border-color: #ef4444; }
     .btn-stop:hover { background: #b91c1c; }
+    .btn-warn { background: #d97706; border-color: #f59e0b; }
+    .btn-warn:hover { background: #b45309; }
+    .btn-muted { background: #475569; border-color: #64748b; }
+    .btn-muted:hover { background: #334155; }
     .card-block { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
     .sub-block { margin-top: 12px; }
     .sub-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
@@ -54,8 +62,14 @@
     .cycle-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
     .cycle-row { display: flex; align-items: center; gap: 8px; }
     .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .data-table th, .data-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+    .data-table th, .data-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     .data-table th { color: var(--muted); font-weight: 500; }
+    .kanban-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+    .kanban-col { min-width: 240px; max-width: 260px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; flex-shrink: 0; }
+    .kanban-col-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+    .kanban-cards { display: flex; flex-direction: column; gap: 8px; }
+    .kanban-card { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+    .kanban-actions { margin-top: 6px; }
     .node-children { margin-left: 10px; padding-left: 8px; border-left: 1px dashed #334155; }
     .empty { color: var(--muted); font-size: 13px; }
   </style>
@@ -65,7 +79,12 @@
     <h1>Influencer Gate</h1>
     <nav class="tabs" id="nav-tabs">
       <button type="button" class="tab-btn active" data-tab="radar-search">Radar · Поиск</button>
-      <button type="button" class="tab-btn" data-tab="deals">Deals</button>
+      <button type="button" class="tab-btn" data-tab="deals-found">Найдено</button>
+      <button type="button" class="tab-btn" data-tab="deals-working">Работаем</button>
+      <button type="button" class="tab-btn" data-tab="deals-paused">Пауза</button>
+      <button type="button" class="tab-btn" data-tab="deals-hidden">Скрытые</button>
+      <button type="button" class="tab-btn" data-tab="deals-rejected">Отказ</button>
+      <button type="button" class="tab-btn" data-tab="deals-kanban">Канбан</button>
       <button type="button" class="tab-btn" data-tab="envoy">Envoy</button>
       <button type="button" class="tab-btn" data-tab="overview">Сквозное зеркало</button>
     </nav>
@@ -82,6 +101,17 @@
       const nav = document.getElementById('nav-tabs');
       let mounted = [];
 
+      const SINGLE_TABS = {
+        'radar-search': { namespace: 'radar', skin: 'radar-search' },
+        'deals-found': { namespace: 'deals', skin: 'deals-found' },
+        'deals-working': { namespace: 'deals', skin: 'deals-working' },
+        'deals-paused': { namespace: 'deals', skin: 'deals-paused' },
+        'deals-hidden': { namespace: 'deals', skin: 'deals-hidden' },
+        'deals-rejected': { namespace: 'deals', skin: 'deals-rejected' },
+        'deals-kanban': { namespace: 'deals', skin: 'deals-kanban' },
+        'envoy': { namespace: 'envoy', skin: 'envoy-workspace' },
+      };
+
       function clearMounts() {
         mounted.forEach(m => m.unmount());
         mounted = [];
@@ -92,26 +122,12 @@
         clearMounts();
         nav.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
         const base = { doors, skins: window.MirrorSkins };
-
-        if (tab === 'radar-search') {
+        const single = SINGLE_TABS[tab];
+        if (single) {
           const el = document.createElement('div');
           el.className = 'panel';
           workspace.appendChild(el);
-          mounted.push(window.MirrorKit.mountMirror(el, { ...base, namespace: 'radar', skin: 'radar-search' }));
-          return;
-        }
-        if (tab === 'deals') {
-          const el = document.createElement('div');
-          el.className = 'panel';
-          workspace.appendChild(el);
-          mounted.push(window.MirrorKit.mountMirror(el, { ...base, namespace: 'deals' }));
-          return;
-        }
-        if (tab === 'envoy') {
-          const el = document.createElement('div');
-          el.className = 'panel';
-          workspace.appendChild(el);
-          mounted.push(window.MirrorKit.mountMirror(el, { ...base, namespace: 'envoy' }));
+          mounted.push(window.MirrorKit.mountMirror(el, { ...base, ...single }));
           return;
         }
         const grid = document.createElement('div');

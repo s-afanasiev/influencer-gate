@@ -31,6 +31,7 @@ class ScoreCandidate {
         const handoff = await this.handoffDeal({
           handle: candidate.handle,
           source: 'radar',
+          niche: candidate.niche || 'general',
           followers: candidate.followers,
           er: candidate.er,
           score: verdict.score,
