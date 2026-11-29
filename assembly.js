@@ -22,10 +22,14 @@ const { AwaitManager } = require('./envoy/steps/await-manager');
 const { DeliverMessage } = require('./envoy/steps/deliver-message');
 const ENVOY = require('./envoy/vocabulary');
 
+const { Team } = require('./team');
+const TEAM = require('./team/vocabulary');
+
 const ALL_RIGHTS = [
   'radar.read', 'radar.write',
   'deals.read', 'deals.write',
   'envoy.read', 'envoy.write',
+  'team.read', 'team.self', 'team.admin',
 ];
 
 const DECLARATION = Object.freeze({
@@ -48,7 +52,11 @@ const DECLARATION = Object.freeze({
 });
 
 function assemble(world, declaration = DECLARATION) {
-  const { clock, store, discoverySource, llm, messenger, telegramWebhook = null, log = null, resolveActor = null } = world;
+  const {
+    clock, store, discoverySource, llm, messenger,
+    telegramWebhook = null, log = null, resolveActor = null,
+    createAuth = null, adminEmail = null,
+  } = world;
   const cfg = {
     ...DECLARATION,
     ...declaration,
@@ -61,11 +69,13 @@ function assemble(world, declaration = DECLARATION) {
   tree.declareStatuses(RADAR.STATUSES, RADAR.NAMESPACE);
   tree.declareStatuses(DEALS.STATUSES, DEALS.NAMESPACE);
   tree.declareStatuses(ENVOY.STATUSES, ENVOY.NAMESPACE);
+  tree.declareStatuses(TEAM.STATUSES, TEAM.NAMESPACE);
 
   const mirroring = new UiMirroring(tree);
   const radarMirror = new UiMirroring(tree, { namespace: RADAR.NAMESPACE });
   const dealsMirror = new UiMirroring(tree, { namespace: DEALS.NAMESPACE });
   const envoyMirror = new UiMirroring(tree, { namespace: ENVOY.NAMESPACE });
+  const teamMirror = new UiMirroring(tree, { namespace: TEAM.NAMESPACE });
 
   const bridges = [
     ...(log ? [loggerBridge(tree, log)] : []),
@@ -106,6 +116,27 @@ function assemble(world, declaration = DECLARATION) {
     }),
   });
 
+  // Территория 4: Team — менеджеры, роли и привязка Telegram ID
+  const team = new Team({ store, adminEmail });
+  const teamByName = Object.fromEntries(team.actions().map(spec => [spec.name, spec]));
+
+  // Пересылка черновика Envoy менеджеру в Telegram, если у менеджера привязан telegramId (П28)
+  const notifyManager = async ({ turnId, handle, dealId, draftText }, ctx) => {
+    if (!dealId || !messenger) return;
+    const inspectRes = await dealsByName['Deals.inspect'].call({ id: dealId }, { actor: ctx?.actor || cfg.actor });
+    const managerName = inspectRes.ok && inspectRes.receipt.kind === 'Deal' ? inspectRes.receipt.deal.manager : null;
+    if (!managerName) return;
+    const memberRes = await teamByName['Team.findByName'].call({ name: managerName }, { actor: ctx?.actor || cfg.actor });
+    const telegramId = memberRes.ok && memberRes.receipt.kind === 'Member' ? memberRes.receipt.member.telegramId : null;
+    if (!telegramId) return;
+    await messenger.sendMessage({
+      handle: managerName,
+      chatId: telegramId,
+      text: `Черновик Envoy для @${handle} (такт ${turnId}, сделка ${dealId}):\n\n${draftText}`,
+      trace: ctx?.trace,
+    });
+  };
+
   // Территория 3: Envoy — диалоги, черновики ИИ, согласование менеджером, доставка
   const desk = new AnswerDesk();
   const outboundQueue = new OutboundQueue();
@@ -121,15 +152,22 @@ function assemble(world, declaration = DECLARATION) {
       stages: {
         accumulating: new BatchInbox({ clock, batchMs: cfg.envoy.batchMs }),
         analyzing: new AnalyzeDraft({ llm, getPersona: () => envoyRef?.persona?.explain() || null }),
-        awaiting_manager: new AwaitManager({ desk, clock, approvalWaitMs: cfg.envoy.approvalWaitMs }),
+        awaiting_manager: new AwaitManager({ desk, clock, approvalWaitMs: cfg.envoy.approvalWaitMs, notifyManager }),
         delivering: new DeliverMessage({ messenger, outboundQueue, notifyDealStage }),
       },
     }),
   });
   envoyRef = envoy;
 
-  const allActions = [...radar.actions(), ...deals.actions(), ...envoy.actions()];
+  const allActions = [...radar.actions(), ...deals.actions(), ...envoy.actions(), ...team.actions()];
   const actionsByName = Object.fromEntries(allActions.map(spec => [spec.name, spec]));
+  const auth = createAuth
+    ? createAuth({
+        defaultActor: cfg.actor,
+        getUserByEmail: email => team.findByEmail(email),
+        registerUser: data => team.registerAccount(data),
+      })
+    : null;
   const webhooks = {};
   if (telegramWebhook) {
     webhooks[telegramWebhook.path] = telegramWebhook.bind(async parsed => {
@@ -165,20 +203,22 @@ function assemble(world, declaration = DECLARATION) {
     host: cfg.host,
     publicDir: cfg.publicDir,
     actor: cfg.actor,
-    resolveActor,
+    resolveActor: auth ? auth.resolveActor : resolveActor,
+    handlers: auth ? auth.handlers : {},
     webhooks,
     streams: {
       'ui-mirroring': mirroring,
       'mirror-radar': radarMirror,
       'mirror-deals': dealsMirror,
       'mirror-envoy': envoyMirror,
+      'mirror-team': teamMirror,
     },
     routes: routesFrom(allActions),
   });
 
   return {
-    tree, mirroring, radarMirror, dealsMirror, envoyMirror, bridges,
-    radar, deals, envoy, enrichPool, desk, outboundQueue,
+    tree, mirroring, radarMirror, dealsMirror, envoyMirror, teamMirror, bridges,
+    radar, deals, envoy, team, enrichPool, desk, outboundQueue,
     actions: actionsByName,
     webServer,
     store,
@@ -190,6 +230,7 @@ function boot(system) {
   system.radarMirror.attach();
   system.dealsMirror.attach();
   system.envoyMirror.attach();
+  system.teamMirror.attach();
   system.bridges.forEach(bridge => bridge.attach());
 
   const app = system.tree.root({ nodeType: 'App', kind: 'entity', title: 'Influencer Gate' });
@@ -207,7 +248,11 @@ function boot(system) {
   envoyScope.syncState({ state: 'accepting' });
   system.envoy.open({ parentNode: envoyScope });
 
-  return { ...system, app, scopes: { radarScope, dealsScope, envoyScope } };
+  const teamScope = system.tree.scope(TEAM.NAMESPACE).root({ nodeType: TEAM.NODE_TYPES.SCOPE, kind: 'entity', title: 'Team' });
+  teamScope.syncState({ state: 'accepting' });
+  system.team.open({ parentNode: teamScope });
+
+  return { ...system, app, scopes: { radarScope, dealsScope, envoyScope, teamScope } };
 }
 
 async function serve(system) {
@@ -215,6 +260,7 @@ async function serve(system) {
   if (system.radar?.restore) await system.radar.restore();
   if (system.deals?.restore) await system.deals.restore();
   if (system.envoy?.restore) await system.envoy.restore();
+  if (system.team?.restore) await system.team.restore();
   await system.webServer.start();
   return system;
 }
@@ -224,14 +270,17 @@ async function shutdown(system) {
     system.radar.close(),
     system.envoy.close(),
     system.deals.close(),
+    system.team.close(),
   ]);
   await system.webServer.stop();
   await closing;
   system.scopes.radarScope.syncState({ state: 'closed' });
   system.scopes.dealsScope.syncState({ state: 'closed' });
   system.scopes.envoyScope.syncState({ state: 'closed' });
+  system.scopes.teamScope.syncState({ state: 'closed' });
   system.app.syncState({ state: 'down' });
   [...system.bridges].reverse().forEach(bridge => bridge.detach());
+  system.teamMirror.detach();
   system.envoyMirror.detach();
   system.dealsMirror.detach();
   system.radarMirror.detach();

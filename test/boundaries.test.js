@@ -42,7 +42,7 @@ test('frame/ не знает домена, транспорта, Date и setTime
 });
 
 test('территории не знают process-tree, транспорта, world/, Date, Math.random, process.env, fetch', () => {
-  for (const dir of ['radar', 'deals', 'envoy']) {
+  for (const dir of ['radar', 'deals', 'envoy', 'team']) {
     assertClean(dir, [
       /frame\/process-tree/,
       /require\(['"][^'"]*(transport|world)\//,
@@ -52,19 +52,20 @@ test('территории не знают process-tree, транспорта, w
 });
 
 test('территории не импортируют друг друга напрямую (П28)', () => {
-  assertClean('radar', [/require\(['"][^'"]*(deals|envoy)/], 'radar → сосед');
-  assertClean('deals', [/require\(['"][^'"]*(radar|envoy)/], 'deals → сосед');
-  assertClean('envoy', [/require\(['"][^'"]*(radar|deals)/], 'envoy → сосед');
+  assertClean('radar', [/require\(['"][^'"]*(deals|envoy|team)/], 'radar → сосед');
+  assertClean('deals', [/require\(['"][^'"]*(radar|envoy|team)/], 'deals → сосед');
+  assertClean('envoy', [/require\(['"][^'"]*(radar|deals|team)/], 'envoy → сосед');
+  assertClean('team', [/require\(['"][^'"]*(radar|deals|envoy)/], 'team → сосед');
 });
 
 test('transport/ не знает домена и process-tree', () => {
   assertClean('transport', [
-    /require\(['"][^'"]*(radar|deals|envoy|frame\/process-tree)/,
+    /require\(['"][^'"]*(radar|deals|envoy|team|frame\/process-tree)/,
   ], 'transport/');
 });
 
 test('world/ не знает доменных территорий', () => {
   assertClean('world', [
-    /require\(['"][^'"]*(radar|deals|envoy)/,
+    /require\(['"][^'"]*(radar|deals|envoy|team)/,
   ], 'world/');
 });

@@ -2,13 +2,21 @@
 const { NODE_TYPES } = require('../vocabulary');
 
 class AwaitManager {
-  constructor({ desk, clock, approvalWaitMs }) {
-    Object.assign(this, { desk, clock, approvalWaitMs });
+  constructor({ desk, clock, approvalWaitMs, notifyManager = null }) {
+    Object.assign(this, { desk, clock, approvalWaitMs, notifyManager });
   }
   async run(turn, ctx) {
     const node = ctx.parentNode.child({ nodeType: NODE_TYPES.APPROVAL, title: `Согласование @${turn.handle}` });
     node.start({ stage: 'waiting_manager', draftPreview: (turn.draftText || '').slice(0, 120) });
     try {
+      if (this.notifyManager) {
+        await this.notifyManager({
+          turnId: turn.id,
+          handle: turn.handle,
+          dealId: turn.dealId,
+          draftText: turn.draftText,
+        }, ctx).catch(() => {});
+      }
       const outcome = await this.desk.ask(turn.id, {
         clock: this.clock,
         waitMs: this.approvalWaitMs,

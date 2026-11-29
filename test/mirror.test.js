@@ -8,12 +8,14 @@ const { exampleDeliveredTurn } = require('./examples');
 const RADAR = require('../radar/vocabulary');
 const DEALS = require('../deals/vocabulary');
 const ENVOY = require('../envoy/vocabulary');
+const TEAM = require('../team/vocabulary');
 
 const KNOWN_TYPES = new Set([
   'App',
   ...Object.values(RADAR.NODE_TYPES),
   ...Object.values(DEALS.NODE_TYPES),
   ...Object.values(ENVOY.NODE_TYPES),
+  ...Object.values(TEAM.NODE_TYPES),
 ]);
 
 test('в истории вех нет класса unknown, нет неизвестных типов и нет незавершённых узлов работы', async () => {

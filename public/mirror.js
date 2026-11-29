@@ -70,6 +70,7 @@
       const renderer = skins.get(state.skin) || skins.get('default');
       const helpers = {
         esc,
+        actor,
         children,
         nodes: () => Object.values(state.nodesById),
         renderDoor: (doorName, node, opts) => (

@@ -5,8 +5,8 @@ const HTTP_CODE = { bad_input: 400, forbidden: 403, denied: 409, crashed: 500 };
 const BODY_LIMIT = 64 * 1024;
 
 class WebServer {
-  constructor({ port, host = '127.0.0.1', publicDir, streams, routes, webhooks = {}, actor, resolveActor = null, keepAliveMs = 15000 }) {
-    Object.assign(this, { port, host, publicDir, streams, routes, webhooks, actor, resolveActor, keepAliveMs, server: null, live: new Set() });
+  constructor({ port, host = '127.0.0.1', publicDir, streams, routes, webhooks = {}, handlers = {}, actor, resolveActor = null, keepAliveMs = 15000 }) {
+    Object.assign(this, { port, host, publicDir, streams, routes, webhooks, handlers, actor, resolveActor, keepAliveMs, server: null, live: new Set() });
   }
   start() {
     if (this.server) return Promise.resolve(this);
@@ -33,7 +33,13 @@ class WebServer {
     if (req.method === 'POST' && Object.hasOwn(this.webhooks, url.pathname)) {
       const raw = await this._readJson(req);
       const result = await this.webhooks[url.pathname](raw, req.headers);
-      return this._json(res, result.status || 200, result.body);
+      return this._json(res, result.status || 200, result.body, result.headers);
+    }
+    const handlerKey = `${req.method} ${url.pathname}`;
+    if (Object.hasOwn(this.handlers, handlerKey)) {
+      const raw = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await this._readJson(req);
+      const result = await this.handlers[handlerKey](raw, req);
+      return this._json(res, result.status || 200, result.body, result.headers);
     }
     const route = this.routes.find(r => r.method === req.method && r.path === url.pathname);
     if (route) {
@@ -84,9 +90,13 @@ class WebServer {
       req.on('error', () => resolve(undefined));
     });
   }
-  _json(res, status, body) {
+  _json(res, status, body, extraHeaders = null) {
     if (res.headersSent) return res.end();
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...(extraHeaders || {}),
+    });
     res.end(JSON.stringify(body));
   }
 }

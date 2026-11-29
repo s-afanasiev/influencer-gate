@@ -1,7 +1,7 @@
 // main.js — единственное место чтения process.env; запуск с настоящим миром
 const { realClock, seededChance } = require('./world/real');
 const { memoryStore } = require('./world/store-memory');
-const { makeActorResolver, FULL_RIGHTS } = require('./world/auth');
+const { createAuthService, FULL_RIGHTS } = require('./world/auth');
 const { createTelegramWebhook } = require('./world/telegram-webhook');
 const { DECLARATION, assemble, boot, serve, shutdown } = require('./assembly');
 
@@ -89,7 +89,8 @@ function buildWorldFromEnv(seed) {
     discoverySource,
     telegramWebhook: createTelegramWebhook({ secret: process.env.TELEGRAM_WEBHOOK_SECRET || null }),
     log: console,
-    resolveActor: makeActorResolver({ defaultActor: DECLARATION.actor, tokens }),
+    adminEmail: process.env.ADMIN_EMAIL || null,
+    createAuth: opts => createAuthService({ ...opts, tokens }),
   };
 }
 

@@ -401,5 +401,76 @@
     },
   });
 
+  skins.register('team-account', {
+    label: 'Личный кабинет менеджера',
+    renderNode(node, helpers) { return skins.get('default').renderNode(node, helpers); },
+    renderRoot(_roots, helpers) {
+      const { esc, actor, nodes, renderDoor } = helpers;
+      const all = nodes();
+      const teamRoot = all.find(n => n.nodeType === 'Team');
+      const meNode = actor?.email
+        ? all.find(n => n.nodeType === 'TeamMember' && n.payload?.email === actor.email)
+        : null;
+
+      if (!actor?.authenticated) {
+        return `<section class="card-block">
+          <h2>Личный кабинет менеджера</h2>
+          <p class="muted">Войдите или зарегистрируйтесь по email выше, чтобы привязать свой Telegram ID и получать черновики ответов от Envoy.</p>
+        </section>`;
+      }
+
+      const p = meNode?.payload || actor;
+      const targetNode = meNode || teamRoot;
+      return `<section class="card-block">
+        <div class="block-head">
+          <div>
+            <h2>Личный кабинет: ${esc(p.name || actor.name)}</h2>
+            <div class="node-meta">Email: <b>${esc(p.email || actor.email)}</b> · Роль: <span class="badge st-idle">${esc(p.role || actor.role)}</span></div>
+          </div>
+        </div>
+        <div class="sub-block">
+          <div class="sub-label">Привязка Telegram ID (для получения шаблонов и черновиков Envoy)</div>
+          <div class="node-meta" style="margin-bottom:8px;">Текущий Telegram ID: <b>${esc(p.telegramId || 'не привязан')}</b></div>
+          ${targetNode ? renderDoor('Team.linkMyTelegram', targetNode, { prefill: true, className: 'inline-form' }) : ''}
+        </div>
+      </section>`;
+    },
+  });
+
+  skins.register('team-admin', {
+    label: 'Админ · Пользователи',
+    renderNode(node, helpers) { return skins.get('default').renderNode(node, helpers); },
+    renderRoot(_roots, helpers) {
+      const { esc, nodes, renderDoor } = helpers;
+      const members = nodes().filter(n => n.nodeType === 'TeamMember');
+      const rows = members.length ? `
+        <table class="data-table">
+          <thead><tr><th>ID</th><th>Имя</th><th>Email</th><th>Роль</th><th>Telegram ID</th><th>Управление ролью</th></tr></thead>
+          <tbody>
+            ${members.map(m => {
+              const p = m.payload || {};
+              const isAdmin = p.role === 'admin';
+              const nextRole = isAdmin ? 'manager' : 'admin';
+              const btnLabel = isAdmin ? 'Сделать менеджером' : 'Сделать админом';
+              const btnCls = isAdmin ? 'btn-muted' : 'btn-start';
+              return `<tr>
+                <td>${esc(p.id || '')}</td>
+                <td><b>${esc(p.name || '')}</b></td>
+                <td>${esc(p.email || '')}</td>
+                <td><span class="badge ${isAdmin ? 'st-completed' : 'st-idle'}">${esc(p.role || 'manager')}</span></td>
+                <td>${esc(p.telegramId || '—')}</td>
+                <td>${renderDoor('Team.setRole', m, { preset: { role: nextRole }, label: btnLabel, className: btnCls })}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>` : '<p class="empty">Зарегистрированных пользователей пока нет. Первый зарегистрированный пользователь автоматически становится админом.</p>';
+
+      return `<section class="card-block">
+        <h2>Пользователи и роли (${members.length})</h2>
+        ${rows}
+      </section>`;
+    },
+  });
+
   global.MirrorSkins = skins;
 })(window);

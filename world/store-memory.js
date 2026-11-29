@@ -2,6 +2,7 @@
 function memoryStore() {
   const deals = new Map();
   const settings = new Map();
+  const users = new Map();
   return {
     async init() {},
     async close() {},
@@ -21,6 +22,12 @@ function memoryStore() {
     async getSetting(key) {
       const found = settings.get(String(key));
       return found !== undefined ? JSON.parse(JSON.stringify(found)) : null;
+    },
+    async saveUser(snapshot) {
+      users.set(snapshot.id, JSON.parse(JSON.stringify(snapshot)));
+    },
+    async listUsers() {
+      return [...users.values()].map(u => JSON.parse(JSON.stringify(u)));
     },
   };
 }

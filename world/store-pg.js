@@ -22,6 +22,12 @@ function pgStore({ connectionString, pool: customPool = null }) {
           value JSONB NOT NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          email TEXT UNIQUE NOT NULL,
+          snapshot JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
       `);
     },
     async close() { await pool.end(); },
@@ -59,6 +65,21 @@ function pgStore({ connectionString, pool: customPool = null }) {
     async getSetting(key) {
       const res = await pool.query('SELECT value FROM settings WHERE key = $1', [String(key)]);
       return res.rows[0]?.value ?? null;
+    },
+    async saveUser(snapshot) {
+      await pool.query(
+        `INSERT INTO users (id, email, snapshot, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           email = EXCLUDED.email,
+           snapshot = EXCLUDED.snapshot,
+           updated_at = NOW()`,
+        [snapshot.id, snapshot.email, JSON.stringify(snapshot)],
+      );
+    },
+    async listUsers() {
+      const res = await pool.query('SELECT snapshot FROM users ORDER BY id ASC');
+      return res.rows.map(r => r.snapshot);
     },
   };
 }

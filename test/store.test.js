@@ -9,6 +9,7 @@ const { fakeClock, scriptedChance, fakeDiscoverySource, fakeLlm, spyMessenger, O
 function fakePgPool() {
   const rows = new Map();
   const settings = new Map();
+  const users = new Map();
   let initialized = false;
   let ended = false;
   return {
@@ -43,6 +44,14 @@ function fakePgPool() {
       if (/^SELECT value FROM settings WHERE key = \$1/i.test(normalized)) {
         const found = settings.get(params[0]);
         return { rows: found !== undefined ? [{ value: JSON.parse(JSON.stringify(found)) }] : [] };
+      }
+      if (/^INSERT INTO users/i.test(normalized)) {
+        const [id, , snapshotJson] = params;
+        users.set(id, JSON.parse(snapshotJson));
+        return { rows: [] };
+      }
+      if (/^SELECT snapshot FROM users ORDER BY id ASC/i.test(normalized)) {
+        return { rows: [...users.values()].map(u => ({ snapshot: JSON.parse(JSON.stringify(u)) })) };
       }
       throw new Error(`Неожиданный SQL в fakePgPool: ${normalized}`);
     },
@@ -102,6 +111,11 @@ async function assertStoreContract(store) {
   assert.equal(await store.getSetting('radar.search'), null);
   await store.saveSetting('radar.search', { hashtags: ['#a'], intervalMinutes: 30 });
   assert.deepEqual(await store.getSetting('radar.search'), { hashtags: ['#a'], intervalMinutes: 30 });
+
+  await store.saveUser({ id: 'U-1', email: 'a@b.c', name: 'A', role: 'admin', telegramId: '123', passwordHash: 'h', version: 1, state: 'active' });
+  const userList = await store.listUsers();
+  assert.equal(userList.length, 1);
+  assert.equal(userList[0].email, 'a@b.c');
 
   await store.close();
 }

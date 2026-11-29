@@ -86,8 +86,11 @@
       <button type="button" class="tab-btn" data-tab="deals-rejected">Отказ</button>
       <button type="button" class="tab-btn" data-tab="deals-kanban">Канбан</button>
       <button type="button" class="tab-btn" data-tab="envoy">Envoy</button>
+      <button type="button" class="tab-btn" data-tab="account">Личный кабинет</button>
+      <button type="button" class="tab-btn" data-tab="admin">Админ</button>
       <button type="button" class="tab-btn" data-tab="overview">Сквозное зеркало</button>
     </nav>
+    <div id="user-pill" class="row-actions"></div>
   </header>
   <main id="workspace"></main>
 
@@ -95,11 +98,35 @@
   <script src="/mirror.js"></script>
   <script>
     (async function bootUi() {
-      const res = await fetch('/api/doors').then(r => r.json());
-      const doors = Object.fromEntries((res.doors || []).map(d => [d.name, d]));
+      const doorsRes = await fetch('/api/doors').then(r => r.json());
+      const doors = Object.fromEntries((doorsRes.doors || []).map(d => [d.name, d]));
       const workspace = document.getElementById('workspace');
       const nav = document.getElementById('nav-tabs');
+      const userPill = document.getElementById('user-pill');
       let mounted = [];
+      let currentTab = 'radar-search';
+      let currentActor = null;
+
+      async function refreshActor() {
+        try {
+          const me = await fetch('/api/auth/me').then(r => r.json());
+          currentActor = me.user || null;
+        } catch (_) {
+          currentActor = null;
+        }
+        if (currentActor?.authenticated) {
+          userPill.innerHTML = `<span class="badge st-idle">${currentActor.email} (${currentActor.role})</span>
+            <button type="button" id="btn-logout" class="btn-muted">Выйти</button>`;
+          document.getElementById('btn-logout').onclick = async () => {
+            await fetch('/api/auth/logout', { method: 'POST' });
+            await refreshActor();
+            openTab(currentTab);
+          };
+        } else {
+          userPill.innerHTML = `<button type="button" id="btn-goto-login" class="btn-muted">Войти по email</button>`;
+          document.getElementById('btn-goto-login').onclick = () => openTab('account');
+        }
+      }
 
       const SINGLE_TABS = {
         'radar-search': { namespace: 'radar', skin: 'radar-search' },
@@ -110,6 +137,8 @@
         'deals-rejected': { namespace: 'deals', skin: 'deals-rejected' },
         'deals-kanban': { namespace: 'deals', skin: 'deals-kanban' },
         'envoy': { namespace: 'envoy', skin: 'envoy-workspace' },
+        'account': { namespace: 'team', skin: 'team-account' },
+        'admin': { namespace: 'team', skin: 'team-admin' },
       };
 
       function clearMounts() {
@@ -118,10 +147,53 @@
         workspace.innerHTML = '';
       }
 
+      function renderAuthBox() {
+        const box = document.createElement('div');
+        box.className = 'card-block';
+        box.innerHTML = `
+          <h2>Вход / Регистрация менеджера</h2>
+          <div id="auth-msg" class="receipt" style="display:none;margin-top:8px;"></div>
+          <div class="grid" style="margin-top:10px;">
+            <form id="form-login" class="door-form criteria-grid">
+              <label><span>Email</span><input name="email" type="email" required></label>
+              <label><span>Пароль</span><input name="password" type="password" required></label>
+              <button type="submit">Войти</button>
+            </form>
+            <form id="form-register" class="door-form criteria-grid">
+              <label><span>Имя</span><input name="name" type="text" required></label>
+              <label><span>Email</span><input name="email" type="email" required></label>
+              <label><span>Пароль (от 6 знаков)</span><input name="password" type="password" minlength="6" required></label>
+              <button type="submit" class="btn-start">Зарегистрироваться</button>
+            </form>
+          </div>`;
+        const showMsg = txt => { const el = box.querySelector('#auth-msg'); el.textContent = txt; el.style.display = 'block'; };
+        box.querySelector('#form-login').onsubmit = async e => {
+          e.preventDefault();
+          const body = Object.fromEntries(new FormData(e.target));
+          const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+          if (!res.ok) return showMsg(res.detail?.reason || 'Ошибка входа');
+          await refreshActor();
+          openTab('account');
+        };
+        box.querySelector('#form-register').onsubmit = async e => {
+          e.preventDefault();
+          const body = Object.fromEntries(new FormData(e.target));
+          const res = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+          if (!res.ok) return showMsg(res.detail?.reason || (res.detail?.errors || []).join(', ') || 'Ошибка регистрации');
+          await refreshActor();
+          openTab('account');
+        };
+        return box;
+      }
+
       function openTab(tab) {
+        currentTab = tab;
         clearMounts();
         nav.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-        const base = { doors, skins: window.MirrorSkins };
+        const base = { doors, skins: window.MirrorSkins, actor: currentActor };
+        if (tab === 'account' && !currentActor?.authenticated) {
+          workspace.appendChild(renderAuthBox());
+        }
         const single = SINGLE_TABS[tab];
         if (single) {
           const el = document.createElement('div');
@@ -132,7 +204,7 @@
         }
         const grid = document.createElement('div');
         grid.className = 'grid';
-        for (const ns of ['radar', 'deals', 'envoy']) {
+        for (const ns of ['radar', 'deals', 'envoy', 'team']) {
           const el = document.createElement('div');
           el.className = 'panel';
           grid.appendChild(el);
@@ -146,6 +218,7 @@
         if (btn) openTab(btn.dataset.tab);
       });
 
+      await refreshActor();
       openTab('radar-search');
     })();
   </script>
