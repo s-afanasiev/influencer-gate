@@ -42,6 +42,7 @@ const DECLARATION = Object.freeze({
     enrichSlots: 2,
     enrichMs: 1200,
     budgetMs: 30000,
+    maxPerCycle: 10,
     policy: { minFollowers: 5000, minEr: 2.0, maxFakeScore: 0.35, minScore: 60 },
   },
   envoy: {
@@ -106,6 +107,7 @@ function assemble(world, declaration = DECLARATION) {
     policy: radarPolicy,
     budgetMs: cfg.radar.budgetMs,
     keep: cfg.keep,
+    maxPerCycle: cfg.radar.maxPerCycle,
     resources: [enrichPool],
     processCandidate: new ProcessCandidate({
       stages: {

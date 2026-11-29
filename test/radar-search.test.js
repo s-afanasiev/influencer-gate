@@ -180,3 +180,32 @@ test('world/discovery-source: HikerAPI разбирает вложенный о�
   assert.equal(profile.er, 4); // ((500 + 300) / 2) / 10000 * 100 = 4.0%
   assert.equal(profile.fakeScore, 0.1);
 });
+
+test('Radar SearchLoop: жёстко ограничивает анализ первыми 10 блогерами за цикл, даже если найдено 100', async () => {
+  const clock = fakeClock();
+  const hundred = Array.from({ length: 100 }, (_, i) => ({ handle: `bulk_user_${i + 1}` }));
+  const sys = await serve(boot(assemble({
+    clock,
+    chance: scriptedChance(),
+    store: memoryStore(),
+    discoverySource: {
+      async searchByHashtag() { return hundred; },
+      async fetchProfile() { return { followers: 20000, er: 4.0, fakeScore: 0.1 }; },
+    },
+    llm: fakeLlm(),
+    messenger: spyMessenger(),
+  }, { port: 0, radar: { enrichSlots: 2, enrichMs: 200, budgetMs: 30000, maxPerCycle: 10 } })));
+  const ctx = { actor: OPERATOR };
+  try {
+    await sys.actions['Radar.configureSearch'].call({ hashtags: '#тест', intervalMinutes: 60 }, ctx);
+    await sys.actions['Radar.startSearch'].call({}, ctx);
+    await clock.runUntil(() => sys.radar.searchLoop.cyclesRun >= 1, '1 цикл завершён');
+    assert.equal(sys.radar.searchLoop.lastFoundCount, 10);
+    assert.equal(sys.radar.seq, 10);
+    await sys.actions['Radar.stopSearch'].call({}, ctx);
+    await clock.runUntil(() => sys.radar.inFlight.size === 0, 'все 10 кандидатов обработаны');
+    assert.equal(sys.deals.deals.size, 10);
+  } finally {
+    await shutdown(sys);
+  }
+});

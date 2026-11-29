@@ -70,10 +70,11 @@ class Radar {
     clock,
     budgetMs,
     keep,
+    maxPerCycle = 10,
     searchDefaults = null,
   }) {
     Object.assign(this, {
-      processCandidate, resources, discoverySource, store, policy, clock, budgetMs, keep,
+      processCandidate, resources, discoverySource, store, policy, clock, budgetMs, keep, maxPerCycle,
       node: null, scannerNode: null, seq: 0, closed: false, drained: false,
       inFlight: new Set(), live: new Map(), outcomes: new Map(),
       seenHandles: new Set(),
@@ -265,6 +266,7 @@ class Radar {
           break;
         }
         for (const item of results) {
+          if (foundCount >= this.maxPerCycle) break;
           const clean = String(item?.handle || item || '').replace(/^@+/, '').trim();
           if (!clean) continue;
           const key = clean.toLowerCase();
@@ -310,7 +312,7 @@ class Radar {
       language: this.searchLoop.language,
       countries: this.searchLoop.countries,
       minFollowers: this.searchLoop.minFollowers,
-      limit: 15,
+      limit: this.maxPerCycle,
     };
     if (target.kind === 'hashtag' && typeof this.discoverySource.searchByHashtag === 'function') {
       return (await this.discoverySource.searchByHashtag(target.value, criteria)) || [];
