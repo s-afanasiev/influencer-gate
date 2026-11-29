@@ -88,8 +88,12 @@ function assemble(world, declaration = DECLARATION) {
 
   // Территория 1: Radar — поиск, обогащение, скоринг
   const enrichPool = new ResourcePool({ nodeType: RADAR.NODE_TYPES.POOL, title: 'Слоты обогащения', size: cfg.radar.enrichSlots });
+  const radarPolicy = { ...cfg.radar.policy };
   const radar = new Radar({
     clock,
+    store,
+    discoverySource,
+    policy: radarPolicy,
     budgetMs: cfg.radar.budgetMs,
     keep: cfg.keep,
     resources: [enrichPool],
@@ -97,7 +101,7 @@ function assemble(world, declaration = DECLARATION) {
       stages: {
         discovered: new StartEnrich(),
         enriching: new EnrichProfile({ pool: enrichPool, source: discoverySource, clock, enrichMs: cfg.radar.enrichMs }),
-        scoring: new ScoreCandidate({ policy: cfg.radar.policy, handoffDeal }),
+        scoring: new ScoreCandidate({ policy: radarPolicy, handoffDeal }),
       },
     }),
   });
@@ -205,6 +209,7 @@ function boot(system) {
 
 async function serve(system) {
   if (system.store?.init) await system.store.init();
+  if (system.radar?.restore) await system.radar.restore();
   if (system.deals?.restore) await system.deals.restore();
   await system.webServer.start();
   return system;

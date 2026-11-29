@@ -9,6 +9,14 @@ function localFallbackWorld() {
   let msgSeq = 0;
   return {
     discoverySource: {
+      async searchByHashtag(hashtag) {
+        const tag = String(hashtag || '').replace(/^#+/, '').replace(/[^a-zA-Z0-9а-яА-Я_]/g, '').slice(0, 14) || 'topic';
+        return [{ handle: `creator_${tag}_1` }, { handle: `creator_${tag}_2` }];
+      },
+      async searchByKeyword(keyword) {
+        const kw = String(keyword || '').replace(/[^a-zA-Z0-9а-яА-Я_]/g, '').slice(0, 14) || 'kw';
+        return [{ handle: `blogger_${kw}_1` }];
+      },
       async fetchProfile(handle) {
         const clean = handle.toLowerCase();
         if (clean.includes('private') || clean.includes('404')) return { unreachable: true, reason: 'аккаунт закрыт или не найден' };

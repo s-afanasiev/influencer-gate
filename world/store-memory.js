@@ -1,6 +1,7 @@
 // world/store-memory.js — честная реализация контракта хранилища в памяти (для быстрых проб и сверки с Postgres, П42, П45)
 function memoryStore() {
   const deals = new Map();
+  const settings = new Map();
   return {
     async init() {},
     async close() {},
@@ -13,6 +14,13 @@ function memoryStore() {
     },
     async listDeals() {
       return [...deals.values()].map(d => JSON.parse(JSON.stringify(d)));
+    },
+    async saveSetting(key, value) {
+      settings.set(String(key), JSON.parse(JSON.stringify(value)));
+    },
+    async getSetting(key) {
+      const found = settings.get(String(key));
+      return found !== undefined ? JSON.parse(JSON.stringify(found)) : null;
     },
   };
 }

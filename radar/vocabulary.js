@@ -4,6 +4,8 @@ const NAMESPACE = 'radar';
 const NODE_TYPES = Object.freeze({
   SCOPE: 'RadarScope',
   ROOT: 'Radar',
+  SCANNER: 'RadarScanner',
+  SCAN_CYCLE: 'ScanCycle',
   POOL: 'EnrichPool',
   CANDIDATE: 'Candidate',
   ENRICH: 'EnrichProfile',
@@ -15,6 +17,8 @@ const STATUSES = Object.freeze({
   accepting: 'idle',
   closing: 'running',
   closed: 'completed',
+  stopped: 'idle',
+  running: 'running',
   free: 'idle',
   busy: 'running',
   discovered: 'running',

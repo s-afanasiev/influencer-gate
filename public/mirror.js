@@ -29,25 +29,29 @@
       .filter(n => n.parentNodeId === (parent ? parent.nodeId : null))
       .sort((a, b) => born(a) - born(b));
 
-    const renderDoor = (doorName, node) => {
+    const renderDoor = (doorName, node, opts = {}) => {
       const door = doors[doorName];
       if (!door || !allowed(door)) return '';
       const { bound, promptFields } = partitionDoorInputs(door, node);
       const boundAttr = esc(JSON.stringify(bound));
+      const extraCls = opts.className ? ` ${esc(opts.className)}` : '';
       if (!promptFields.length) {
-        return `<button type="button" data-door="${esc(doorName)}" data-bound="${boundAttr}">${esc(door.title)}</button>`;
+        return `<button type="button" class="door-btn${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${esc(door.title)}</button>`;
       }
+      const payload = node.payload || {};
       const fieldsHtml = promptFields.map(([key, rule]) => {
         const label = esc(rule.label || key), req = rule.required ? 'required' : '';
+        const preVal = opts.prefill && payload[key] !== undefined && payload[key] !== null ? String(payload[key]) : '';
         if (Array.isArray(rule.oneOf)) {
-          const opts = rule.oneOf.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
-          return `<label>${label} <select name="${esc(key)}" ${req}>${opts}</select></label>`;
+          const optsHtml = rule.oneOf.map(v => `<option value="${esc(v)}" ${preVal === String(v) ? 'selected' : ''}>${esc(v)}</option>`).join('');
+          return `<label><span>${label}</span><select name="${esc(key)}" ${req}>${optsHtml}</select></label>`;
         }
         const type = rule.type === 'number' ? 'number' : rule.type === 'date' ? 'date' : 'text';
         const maxLen = rule.maxLength ? `maxlength="${esc(rule.maxLength)}"` : '';
-        return `<label>${label} <input name="${esc(key)}" type="${type}" ${maxLen} ${req}></label>`;
+        const valAttr = opts.prefill ? `value="${esc(preVal)}"` : '';
+        return `<label><span>${label}</span><input name="${esc(key)}" type="${type}" ${maxLen} ${valAttr} ${req}></label>`;
       }).join(' ');
-      return `<form class="door-form" data-door="${esc(doorName)}" data-bound="${boundAttr}">${fieldsHtml}<button type="submit">${esc(door.title)}</button></form>`;
+      return `<form class="door-form${extraCls}" data-door="${esc(doorName)}" data-bound="${boundAttr}">${fieldsHtml}<button type="submit">${esc(door.title)}</button></form>`;
     };
 
     const render = () => {
@@ -55,18 +59,27 @@
       const helpers = {
         esc,
         children,
+        nodes: () => Object.values(state.nodesById),
+        renderDoor: (doorName, node, opts) => (
+          node && Array.isArray(node.payload?.doors) && node.payload.doors.includes(doorName)
+            ? renderDoor(doorName, node, opts)
+            : ''
+        ),
         actions: node => (Array.isArray(node.payload?.doors) ? node.payload.doors.map(name => renderDoor(name, node)).join(' ') : ''),
       };
       const roots = children(null);
       const counts = state.stats?.statusCounts
         ? Object.entries(state.stats.statusCounts).map(([k, v]) => `<span class="stat st-${esc(k)}">${esc(k)}: ${v}</span>`).join(' ')
         : '';
+      const bodyHtml = typeof renderer.renderRoot === 'function'
+        ? renderer.renderRoot(roots, helpers)
+        : (roots.length ? roots.map(n => renderer.renderNode(n, helpers)).join('') : '<p class="empty">узлов пока нет</p>');
       container.innerHTML = `<div class="mirror-head">
         <div><b>${esc(namespace || 'система')}</b> <span class="link">${esc(state.link)}</span> ${counts}</div>
         <button type="button" data-resync="1">Обновить</button>
       </div>
       ${state.receipt ? `<div class="receipt">${esc(state.receipt)}</div>` : ''}
-      <div class="mirror-tree">${roots.length ? roots.map(n => renderer.renderNode(n, helpers)).join('') : '<p class="empty">узлов пока нет</p>'}</div>`;
+      <div class="mirror-tree">${bodyHtml}</div>`;
     };
 
     const sendDoor = async (doorName, raw) => {

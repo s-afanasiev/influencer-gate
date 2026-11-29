@@ -8,6 +8,7 @@ const { fakeClock, scriptedChance, fakeDiscoverySource, fakeLlm, spyMessenger, O
 
 function fakePgPool() {
   const rows = new Map();
+  const settings = new Map();
   let initialized = false;
   let ended = false;
   return {
@@ -33,6 +34,15 @@ function fakePgPool() {
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .map(r => ({ snapshot: JSON.parse(JSON.stringify(r.snapshot)) }));
         return { rows: list };
+      }
+      if (/^INSERT INTO settings/i.test(normalized)) {
+        const [key, valueJson] = params;
+        settings.set(key, JSON.parse(valueJson));
+        return { rows: [] };
+      }
+      if (/^SELECT value FROM settings WHERE key = \$1/i.test(normalized)) {
+        const found = settings.get(params[0]);
+        return { rows: found !== undefined ? [{ value: JSON.parse(JSON.stringify(found)) }] : [] };
       }
       throw new Error(`Неожиданный SQL в fakePgPool: ${normalized}`);
     },
@@ -88,6 +98,10 @@ async function assertStoreContract(store) {
   const all = await store.listDeals();
   const ids = all.map(r => r.id).sort();
   assert.deepEqual(ids, ['D-1', 'D-2']);
+
+  assert.equal(await store.getSetting('radar.search'), null);
+  await store.saveSetting('radar.search', { hashtags: ['#a'], intervalMinutes: 30 });
+  assert.deepEqual(await store.getSetting('radar.search'), { hashtags: ['#a'], intervalMinutes: 30 });
 
   await store.close();
 }

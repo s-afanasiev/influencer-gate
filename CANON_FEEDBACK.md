@@ -39,6 +39,7 @@
 - Тонкие адаптеры внешнего мира на встроенном `fetch` Node 20+: `world/llm.js` (OpenAI-compatible, с поддержкой `LLM_SYSTEM_PROMPT` и `LLM_SYSTEM_PROMPT_FILE`), `world/telegram.js`, `world/telegram-webhook.js`, `world/discovery-source.js`, плюс `world/store-pg.js` (PostgreSQL, пакет `pg`).
 - Восстановление долгоживущих сущностей `Deals` вынесено в `async serve()` после `store.init()`, чтобы `boot()` оставался синхронным (по канону `app-frame-canon.md`).
 - Контактная привязка `Deals.linkChat` оформлена отдельной дверью без смены жизненного состояния сделки (идемпотентное обновление метаданных `chatId` с записью снимка в `store`), а маршрутизация `telegramWebhook → Deals.findActive / Deals.linkChat / Deals.register → Envoy.receive` собрана целиком в `assembly.js` через публичные двери (П28). `[Проверено]`
+- Расширение `MirrorKit` (`public/mirror.js`) для специализированных скинов (`radar-search`): добавлены `helpers.nodes()`, `helpers.renderDoor(doorName, node, { prefill, className })` и опциональный `skin.renderRoot(roots, helpers)` — это позволяет размещать операционные кнопки («Старт поиска», «Стоп», «Сохранить критерии») ровно в нужных визуальных блоках, оставаясь строго внутри `node.payload.doors` и `GET /api/doors`. `[Проверено]`
 
 ## 7. Оценка однозначности по слоям
 

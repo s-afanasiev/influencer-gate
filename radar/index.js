@@ -1,17 +1,27 @@
 // radar/index.js — корень территории Radar (поиск, обогащение и отбор инфлюенсеров)
 //
 // Рассказ территории (П31):
-// Radar принимает кандидатов из поиска или вручную, ставит их в очередь обогащения
+// Radar ведёт циклический поиск блогеров по очереди хештегов и ключевых слов (SearchLoop),
+// принимает кандидатов из поиска или вручную, ставит их в очередь обогащения
 // (ограниченную пулом слотов внешнего API), оценивает по метрикам (подписчики, ER,
 // анти-фрод) и передаёт подходящих в территорию Deals через суженное полномочие.
 // Кандидат, не прошедший порог или недоступный в соцсети, штатно дисквалифицируется.
 
 const { ActionSpec, denied } = require('../frame/action-spec');
-const { makeSignal } = require('../frame/signal');
+const { makeSignal, sleepUnlessFired } = require('../frame/signal');
 const { Candidate } = require('./candidate');
+const { SearchLoop } = require('./search-loop');
 const { NODE_TYPES } = require('./vocabulary');
 
 const HUMAN_INPUTS = ['withdraw'];
+
+function scannerDoors(loop, closed) {
+  if (closed) return [];
+  const doors = ['Radar.configureSearch'];
+  if (loop.can('start')) doors.push('Radar.startSearch');
+  if (loop.can('stop')) doors.push('Radar.stopSearch');
+  return doors;
+}
 
 class ProcessCandidate {
   constructor({ stages }) { this.stages = stages; }
@@ -51,22 +61,83 @@ class ProcessCandidate {
 }
 
 class Radar {
-  constructor({ processCandidate, resources = [], clock, budgetMs, keep }) {
+  constructor({
+    processCandidate,
+    resources = [],
+    discoverySource = null,
+    store = null,
+    policy = null,
+    clock,
+    budgetMs,
+    keep,
+    searchDefaults = null,
+  }) {
     Object.assign(this, {
-      processCandidate, resources, clock, budgetMs, keep,
-      node: null, seq: 0, closed: false, drained: false,
+      processCandidate, resources, discoverySource, store, policy, clock, budgetMs, keep,
+      node: null, scannerNode: null, seq: 0, closed: false, drained: false,
       inFlight: new Set(), live: new Map(), outcomes: new Map(),
+      seenHandles: new Set(),
+      searchLoop: new SearchLoop({
+        minFollowers: policy?.minFollowers ?? 5000,
+        ...(searchDefaults || {}),
+      }),
+      loopSignal: null,
+      loopRun: null,
     });
   }
   open(ctx) {
     this.node = ctx.parentNode.child({ nodeType: NODE_TYPES.ROOT, kind: 'entity', title: 'Radar — поиск кандидатов' });
     this._tell();
+    this.scannerNode = this.node.child({ nodeType: NODE_TYPES.SCANNER, kind: 'entity', title: 'Циклический поиск (HikerAPI)' });
+    this._tellScanner();
     this.resources.forEach(resource => resource.open({ parentNode: this.node }));
     return this;
+  }
+  async restore() {
+    if (!this.store || typeof this.store.getSetting !== 'function') return { restored: false };
+    const saved = await this.store.getSetting('radar.search');
+    if (!saved) return { restored: false };
+    this.searchLoop = SearchLoop.fromSnapshot(saved);
+    if (this.policy && Number.isFinite(this.searchLoop.minFollowers)) {
+      this.policy.minFollowers = this.searchLoop.minFollowers;
+    }
+    this._tellScanner();
+    return { restored: true };
   }
   actions() {
     const id = { id: { required: true, maxLength: 20, label: 'ID кандидата' } };
     return [
+      new ActionSpec({
+        name: 'Radar.configureSearch',
+        title: 'Сохранить критерии поиска',
+        permission: 'radar.write',
+        input: {
+          language: { maxLength: 40, label: 'Язык (ru, en…)' },
+          countries: { maxLength: 120, label: 'Страны (через запятую)' },
+          minFollowers: { type: 'number', label: 'Мин. подписчиков' },
+          hashtags: { maxLength: 500, label: 'Хештеги (#строительство, #ремонт)' },
+          keywords: { maxLength: 500, label: 'Ключевые слова' },
+          intervalMinutes: { type: 'number', label: 'Интервал (мин.)' },
+        },
+        output: ['SearchConfigured', 'Denied'],
+        run: input => this._configureSearch(input),
+      }),
+      new ActionSpec({
+        name: 'Radar.startSearch',
+        title: 'Старт поиска',
+        permission: 'radar.write',
+        input: {},
+        output: ['SearchStarted', 'Denied'],
+        run: (_input, ctx) => this._startSearch(ctx),
+      }),
+      new ActionSpec({
+        name: 'Radar.stopSearch',
+        title: 'Стоп',
+        permission: 'radar.write',
+        input: {},
+        output: ['SearchStopped', 'Denied'],
+        run: () => this._stopSearch(),
+      }),
       new ActionSpec({
         name: 'Radar.submit',
         title: 'Добавить кандидата',
@@ -98,14 +169,156 @@ class Radar {
       }),
     ];
   }
-  explain() { return { accepting: !this.closed, accepted: this.seq, inFlight: this.inFlight.size }; }
+  explain() {
+    return {
+      accepting: !this.closed,
+      accepted: this.seq,
+      inFlight: this.inFlight.size,
+      scannerState: this.searchLoop.state,
+    };
+  }
   async close() {
     if (this.closed) return;
     this.closed = true;
     this._tell();
+    if (this.loopSignal) this.loopSignal.fire('shutdown');
+    if (this.searchLoop.state === 'running') {
+      this.searchLoop.apply('stop');
+    }
+    this._tellScanner();
+    if (this.loopRun) await this.loopRun;
     await Promise.all(this.inFlight);
     this.drained = true;
     this._tell();
+  }
+
+  async _configureSearch(input) {
+    if (this.closed) return denied('территория Radar закрыта');
+    if (input.intervalMinutes !== undefined && (input.intervalMinutes < 1 || input.intervalMinutes > 1440)) {
+      return denied('интервал должен быть от 1 до 1440 минут');
+    }
+    if (input.minFollowers !== undefined && input.minFollowers < 0) {
+      return denied('минимальное число подписчиков не может быть отрицательным');
+    }
+    const step = this.searchLoop.apply('configure', input);
+    if (this.policy && Number.isFinite(this.searchLoop.minFollowers)) {
+      this.policy.minFollowers = this.searchLoop.minFollowers;
+    }
+    this._tellScanner(step);
+    if (this.store?.saveSetting) await this.store.saveSetting('radar.search', this.searchLoop.snapshot());
+    return { kind: 'SearchConfigured', ...this.searchLoop.explain() };
+  }
+
+  _startSearch(ctx) {
+    if (this.closed) return denied('приём кандидатов закрыт');
+    if (!this.searchLoop.can('start')) return denied('поиск уже запущен');
+    if (!this.searchLoop.queue().length) return denied('укажите хотя бы один хештег или ключевое слово');
+    const step = this.searchLoop.apply('start');
+    const signal = makeSignal();
+    this.loopSignal = signal;
+    this._tellScanner(step);
+    this._tell();
+    this.loopRun = this._runSearchLoop(signal, ctx).finally(() => {
+      if (this.loopSignal === signal) {
+        this.loopSignal = null;
+        this.loopRun = null;
+      }
+      this._tellScanner();
+      this._tell();
+    });
+    return { kind: 'SearchStarted', nextQuery: this.searchLoop.currentTarget()?.value || null };
+  }
+
+  _stopSearch() {
+    if (!this.searchLoop.can('stop')) return denied('поиск уже остановлен');
+    if (this.loopSignal) this.loopSignal.fire('stop');
+    const step = this.searchLoop.apply('stop');
+    this._tellScanner(step);
+    this._tell();
+    return { kind: 'SearchStopped' };
+  }
+
+  async _runSearchLoop(signal, ctx) {
+    while (!this.closed && !signal.fired && this.searchLoop.state === 'running') {
+      const target = this.searchLoop.currentTarget();
+      if (!target) {
+        if (this.searchLoop.can('stop')) {
+          const stopStep = this.searchLoop.apply('stop');
+          this._tellScanner(stopStep);
+        }
+        break;
+      }
+
+      const cycleNo = this.searchLoop.cyclesRun + 1;
+      const cycleNode = this.scannerNode.child({
+        nodeType: NODE_TYPES.SCAN_CYCLE,
+        title: `Цикл #${cycleNo}: ${target.value}`,
+      });
+      cycleNode.start({ stage: 'searching', query: target.value, kind: target.kind });
+
+      let foundCount = 0;
+      let errMsg = null;
+      try {
+        const results = await this._querySource(target);
+        if (signal.fired || this.closed) {
+          cycleNode.cancel({ stage: 'stopped', reason: signal.fired || 'closed' });
+          break;
+        }
+        for (const item of results) {
+          const clean = String(item?.handle || item || '').replace(/^@+/, '').trim();
+          if (!clean) continue;
+          const key = clean.toLowerCase();
+          if (this.seenHandles.has(key)) continue;
+          this.seenHandles.add(key);
+          foundCount += 1;
+          this._submit({
+            handle: clean,
+            niche: target.value.slice(0, 40),
+            source: target.kind === 'hashtag' ? 'hashtag' : 'search',
+          }, ctx);
+        }
+        cycleNode.complete({ stage: 'done', query: target.value, foundCount });
+      } catch (error) {
+        errMsg = error.message;
+        cycleNode.fail(error, { stage: 'failed', query: target.value });
+      }
+
+      if (signal.fired || this.closed || this.searchLoop.state !== 'running') break;
+
+      const intervalMs = Math.max(1, this.searchLoop.intervalMinutes) * 60 * 1000;
+      const ranAt = this.clock.iso();
+      const tickStep = this.searchLoop.apply('tick', {
+        query: target.value,
+        foundCount,
+        error: errMsg,
+        ranAt,
+        nextRunAt: `через ${this.searchLoop.intervalMinutes} мин.`,
+      });
+      this._tellScanner(tickStep);
+      if (this.store?.saveSetting) {
+        await this.store.saveSetting('radar.search', this.searchLoop.snapshot()).catch(() => {});
+      }
+
+      const stopped = await sleepUnlessFired(this.clock, intervalMs, signal);
+      if (stopped) break;
+    }
+  }
+
+  async _querySource(target) {
+    if (!this.discoverySource) return [];
+    const criteria = {
+      language: this.searchLoop.language,
+      countries: this.searchLoop.countries,
+      minFollowers: this.searchLoop.minFollowers,
+      limit: 15,
+    };
+    if (target.kind === 'hashtag' && typeof this.discoverySource.searchByHashtag === 'function') {
+      return (await this.discoverySource.searchByHashtag(target.value, criteria)) || [];
+    }
+    if (target.kind === 'keyword' && typeof this.discoverySource.searchByKeyword === 'function') {
+      return (await this.discoverySource.searchByKeyword(target.value, criteria)) || [];
+    }
+    return [];
   }
 
   _submit(input, ctx) {
@@ -145,6 +358,14 @@ class Radar {
     const number = Number(id.slice(2));
     return id.startsWith('R-') && number >= 1 && number <= this.seq ? { kind: 'Pending', id } : { kind: 'NotFound', id };
   }
+  _tellScanner(step = null) {
+    if (!this.scannerNode) return;
+    this.scannerNode.syncState({
+      ...this.searchLoop.explain(),
+      arc: step?.arc ?? null,
+      doors: scannerDoors(this.searchLoop, this.closed),
+    });
+  }
   _tell() {
     this.node.syncState({
       state: !this.closed ? 'accepting' : this.drained ? 'closed' : 'closing',
@@ -154,4 +375,4 @@ class Radar {
   }
 }
 
-module.exports = { Radar, ProcessCandidate };
+module.exports = { Radar, ProcessCandidate, SearchLoop };

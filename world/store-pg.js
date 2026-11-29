@@ -17,6 +17,11 @@ function pgStore({ connectionString, pool: customPool = null }) {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS idx_deals_handle ON deals (handle);
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
       `);
     },
     async close() { await pool.end(); },
@@ -40,6 +45,20 @@ function pgStore({ connectionString, pool: customPool = null }) {
     async listDeals() {
       const res = await pool.query('SELECT snapshot FROM deals ORDER BY updated_at DESC');
       return res.rows.map(r => r.snapshot);
+    },
+    async saveSetting(key, value) {
+      await pool.query(
+        `INSERT INTO settings (key, value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET
+           value = EXCLUDED.value,
+           updated_at = NOW()`,
+        [String(key), JSON.stringify(value)],
+      );
+    },
+    async getSetting(key) {
+      const res = await pool.query('SELECT value FROM settings WHERE key = $1', [String(key)]);
+      return res.rows[0]?.value ?? null;
     },
   };
 }
